@@ -1,0 +1,16 @@
+*.key
+*.p12
+*.jks
+*.keystore
+*.pem
+!catalog-public.pem
+*.der
+*.apk
+*.dex
+*.so
+*.pyc
+__pycache__/
+.env*
+.idea/
+.vscode/
+.DS_Store

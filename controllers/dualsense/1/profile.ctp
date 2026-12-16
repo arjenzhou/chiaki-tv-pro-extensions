@@ -1,0 +1,5 @@
+p256-sha256 304402204ffd1256e0bf9d76fa0d7171912df03310324acb0899fa505527699995dcb2930220795683a3578923a2bc8d784989935c52d891b13d2fa56133f279a71a71e2d8de
+CTPE/1	controllers	dualsense	1	DualSense + DualSense Edge
+id=controller.dualsense
+recipe=native-pad
+models=dualsense,dualsense-edge
