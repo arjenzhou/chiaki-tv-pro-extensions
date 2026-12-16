@@ -1,6 +1,8 @@
 import subprocess
 from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 import catalog
 
 
@@ -17,6 +19,49 @@ class CatalogTests(unittest.TestCase):
         index = catalog.unpack(catalog.INDEX.read_bytes(), b"CTPE-CATALOG/1\t")
         serial = int(index.splitlines()[0].split(b"\t")[1])
         self.assertEqual(index, catalog.build(serial))
+
+    def test_publish_uses_new_directory_and_preserves_existing_signature(self):
+        # Exercise the actual publishing flow with an independent short-lived key.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp, "test-repo")
+            key = Path(temp, "signer.pem")
+            pub = Path(temp, "public.pem")
+            subprocess.run(["openssl", "genpkey", "-algorithm", "EC", "-pkeyopt",
+                            "ec_paramgen_curve:P-256", "-out", key], check=True)
+            subprocess.run(["openssl", "pkey", "-in", key, "-pubout", "-out", pub], check=True)
+            first = Path("controllers/dualsense/1/profile.ctp")
+            second = Path("controllers/dualsense/2/profile.ctp")
+            body = self.records[first]
+            with patch.multiple(catalog, ROOT=root, PUBLIC=pub, INDEX=root / "catalog.v1"):
+                (root / first).parent.mkdir(parents=True)
+                (root / first).write_bytes(body)
+                catalog.build(1, key)
+                signed = (root / first).read_bytes()
+                index = catalog.INDEX.read_bytes()
+                (root / second).parent.mkdir(parents=True)
+                newer = body.replace(b"\t1\t", b"\t2\t", 1)
+                (root / second).write_bytes(newer)
+                for replacement in (None, body, catalog.seal(body.replace(b" + ", b" and "), key)):
+                    with self.subTest(missing=replacement is None):
+                        if replacement is None:
+                            (root / first).unlink()
+                        else:
+                            (root / first).write_bytes(replacement)
+                        with self.assertRaisesRegex(ValueError, "published file|new revision"):
+                            catalog.build(2, key)
+                        self.assertEqual(catalog.INDEX.read_bytes(), index)
+                        self.assertEqual((root / second).read_bytes(), newer)
+                (root / first).write_bytes(signed)
+                with self.assertRaisesRegex(ValueError, "increase catalog serial"):
+                    catalog.build(1, key)
+                (root / second).write_bytes(newer.replace(b"id=", b"id=changed.", 1))
+                with self.assertRaisesRegex(ValueError, "changed rule id"):
+                    catalog.build(2, key)
+                (root / second).write_bytes(newer)
+                updated = catalog.build(2, key)
+                self.assertIn(b"controllers\tdualsense\t2\t", updated)
+                self.assertEqual(catalog.build(2), updated)
+                self.assertEqual((root / first).read_bytes(), signed)
 
     def test_untrusted_content_rejected(self):
         for doc in [catalog.INDEX, *(catalog.ROOT / path for path in self.records)]:

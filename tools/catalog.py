@@ -105,20 +105,42 @@ def write(path, data):
     os.replace(tmp, path)
 
 
+def published_versions(index):
+    """Keep each published path immutable even when the candidate also adds a newer revision."""
+    versions = {}
+    for line in index.decode("ascii").splitlines()[1:]:
+        kind, slug, revision, _, size, digest = line.split("\t")
+        check(kind in SCHEMAS and re.fullmatch(SLUG, slug) and valid_number(revision), "invalid index")
+        file = ROOT / kind / slug / revision / "profile.ctp"
+        check(file.is_file() and file.resolve() == file, f"missing published file: {file}")
+        data = file.read_bytes()
+        check(len(data) == int(size) and sha(data) == digest, f"publish a new revision: {file}")
+        versions[kind, slug] = int(revision)
+    return versions
+
+
 def build(serial, key=None):
     check(1 <= serial <= MAX_NUMBER, "serial")
-    newest, ids = {}, {}
+    newest, ids, rules = {}, {}, {}
+    prior = {}
+    if key and INDEX.exists():
+        old = unpack(INDEX.read_bytes(), b"CTPE-CATALOG/1\t")
+        check(serial > int(old.splitlines()[0].split(b"\t")[1]), "increase catalog serial")
+        prior = published_versions(old)
     pending = {}
     for path in sorted(ROOT.rglob("*.ctp")):
         check(not path.is_symlink() and path.resolve() == path, "symbolic link")
         data = path.read_bytes()
         if data.startswith(b"CTPE/1\t") and key:
+            kind, slug, revision, _, _ = parse(data, path.relative_to(ROOT))
+            check(revision > prior.get((kind, slug), 0), "increase profile revision")
             data = seal(data, key)
             pending[path] = data
         body = unpack(data, b"CTPE/1\t")
         kind, slug, revision, title, rule = parse(body, path.relative_to(ROOT))
         name = (kind, slug)
         check(ids.setdefault(rule, name) == name, "conflicting rule id")
+        check(rules.setdefault(name, rule) == rule, "changed rule id")
         if name not in newest or newest[name][0] < revision:
             newest[name] = (revision, title, len(data), sha(data))
     check(0 < len(newest) <= 64, "invalid number of extensions")
@@ -139,17 +161,16 @@ def main():
     parser.add_argument("--sign", type=Path, metavar="PRIVATE_KEY")
     parser.add_argument("--serial", type=int)
     args = parser.parse_args()
-    old = unpack(INDEX.read_bytes(), b"CTPE-CATALOG/1\t") if INDEX.exists() else None
-    prior = int(old.splitlines()[0].split(b"\t")[1]) if old else 0
     if args.sign:
         check(args.sign.resolve() != ROOT and ROOT not in args.sign.resolve().parents,
               "keep signing keys outside the repository")
-        check(args.serial and args.serial > prior, "increase catalog serial")
+        check(args.serial, "supply catalog serial")
         build(args.serial, args.sign)
-        prior = args.serial
     else:
         check(not args.serial, "--serial requires --sign")
-    check(build(prior) == unpack(INDEX.read_bytes(), b"CTPE-CATALOG/1\t"), "stale catalog")
+    current = unpack(INDEX.read_bytes(), b"CTPE-CATALOG/1\t")
+    prior = int(current.splitlines()[0].split(b"\t")[1])
+    check(build(prior) == current, "stale catalog")
     print("Verified catalog", prior, "and all signed profiles")
 
 
