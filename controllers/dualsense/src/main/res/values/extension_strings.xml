@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pack_controller_help">Only matching controllers use this driver. Native wireless feedback requires Bluetooth access and OS support. Trigger and grip feedback can be switched off separately.</string>
+</resources>

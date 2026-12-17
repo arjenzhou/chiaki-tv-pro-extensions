@@ -167,6 +167,12 @@ def validate_tree():
                 check(not child.is_symlink(), child)
                 if child.name == "README.md" and child.is_file():
                     continue
+                if child.name == "src" and child.is_dir():
+                    for item in child.rglob("*"):
+                        check(not item.is_symlink() and (item.is_dir() or
+                              (item.is_file() and (item.suffix in {".java", ".kt", ".py", ".xml"}
+                              or item == child / "main/provider"))), item)
+                    continue
                 check(child.is_dir() and valid_number(child.name), child)
                 check(list(child.iterdir()) == [child / "profile.ctp"]
                       and (child / "profile.ctp").is_file(), "missing published file or extra component")

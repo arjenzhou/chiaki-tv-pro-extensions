@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pack_pointer_help">Herken een interne aanwijzer die het touchpad kan onderbreken. Externe muizen blijven werken.</string>
+    <string name="pack_network_help">Vereist het juiste platform en de juiste firmware. Pauzeren van Wi-Fi Direct vereist aparte toestemming en kan casten beïnvloeden.</string>
+</resources>

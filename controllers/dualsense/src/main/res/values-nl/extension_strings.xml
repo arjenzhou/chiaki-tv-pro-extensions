@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pack_controller_help">Alleen geschikte controllers gebruiken dit stuurprogramma. Draadloze feedback vereist bluetooth-toegang en systeemondersteuning. Triggerfeedback en trillingen kunnen apart uit.</string>
+</resources>

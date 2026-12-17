@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pack_pointer_help">Recognize an internal pointer that can interrupt touchpad capture. External mice are unaffected.</string>
+    <string name="pack_network_help">Requires an exact platform and firmware match. Pausing Wi-Fi Direct also needs separate consent in Stream settings and can affect casting discovery.</string>
+</resources>
