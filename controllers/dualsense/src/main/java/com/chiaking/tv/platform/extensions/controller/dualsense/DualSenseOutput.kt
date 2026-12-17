@@ -247,13 +247,15 @@ internal class DualSenseOutput(
             sampledAt = -1L
             batteryPct = null
             stateSent = false
-            if(usb != null) enqueue(triggerLane) {
-                if(!valid(stamp)) return@enqueue
-                val feature = ByteArray(41)
-                val read = runCatching { usb.readFeature(5, feature, 20) }.getOrDefault(-1)
-                val parsed = if(read >= 35) parseImuCalibration(feature) else null
-                feature.fill(0)
-                if(parsed != null && valid(stamp)) imuCalibration = parsed
+            usb?.let { port ->
+                enqueue(triggerLane) {
+                    if(!valid(stamp)) return@enqueue
+                    val feature = ByteArray(41)
+                    val read = runCatching { port.readFeature(5, feature, 20) }.getOrDefault(-1)
+                    val parsed = if(read >= 35) parseImuCalibration(feature) else null
+                    feature.fill(0)
+                    if(parsed != null && valid(stamp)) imuCalibration = parsed
+                }
             }
             enqueue(pcmLane) {
                 if(valid(stamp)) {

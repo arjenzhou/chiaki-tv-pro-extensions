@@ -34,7 +34,7 @@ cp "$extensions"/{tools/preinstalled.sha256,catalog.v2} "$resources/"
 python3 -c '
 import pathlib, sys
 root = pathlib.Path(sys.argv[1])
-names = sorted({p.read_text("ascii").strip() for p in root.glob("*/*/src/main/provider") if p.parents[2].name in {"controllers", "hosts", "peripherals"}})
+names = sorted({p.read_text("ascii").strip() for p in root.glob("*/*/src/main/provider") if p.parents[3].name in {"controllers", "hosts", "peripherals"}})
 pathlib.Path(sys.argv[2]).write_text("\n".join(names) + "\n", "ascii")
 ' "$extensions" "$tmp/shared/META-INF/services/com.chiaking.tv.platform.packs.DeviceProvider"
 bridge=app/src/main/java/com/metallic/chiaki/lib/Chiaki.kt
@@ -161,6 +161,7 @@ internal class StreamMotionSensors(enabled: Boolean, primary: () -> Int, changed
     fun deviceChanged(it: Int) {}
     fun dispose() {}
     fun reset() {}
+    fun applySettings(tilt: Boolean?, deadband: Boolean?) {}
     fun calibrate() {}
     fun applyTo(state: ControllerState) {}
     fun observe(owner: LifecycleOwner) {}
