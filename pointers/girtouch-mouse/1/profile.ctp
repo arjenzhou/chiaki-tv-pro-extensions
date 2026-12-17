@@ -1,8 +1,0 @@
-p256-sha256 30450220268a65b83917d174961af2262e7b29c4e6d6811a48de7d77a78b8f9fa47c5d360221008047f3a7f9ec40c26a8778e7db4ee99039717e691143fe9ea79101db1e79f947
-CTPE/1	pointers	girtouch-mouse	1	gIrTouch_Mouse
-id=host.girtouch-mouse
-recipe=internal-pointer
-name=gIrTouch_Mouse
-vid=0000
-pid=0000
-sources=mouse,relative,relative-touchpad

@@ -1,0 +1,5 @@
+p256-sha256 3043022017d2e5b220e37265ecc937efa5d482932985bfa3e902243c4142b292a3fbd5b9021f3dfc105a95faaef7f8ff07690701a77a16e2fc6eda61f9a91b8dff11d004a8
+CTPE-CATALOG/2	2
+controllers	dualsense	1	DualSense + DualSense Edge	285	61afaf1e82552503f3e1cf9f05dc6f3b855806f01ea6bc3335aa58d25fe68ef4	controller.dualsense	native-pad	59
+hosts	tcl-mt9655	1	TCL MT9655	524	b949c2477abcbfead42a90161ddf148d5e4fa4a00ab0665f1ea6a70166ba8b95	host.tcl-mt9655	direct-listen,internal-pointer	59
+peripherals	rc901a-b1	1	BT_RC901A_B1	347	ed9df2db279fca8a9cf86e9ce71e19c3deefae0cc6d6ce0b4478fe72e2192fab	remote.rc901a-b1	keyboard-dpad	59
