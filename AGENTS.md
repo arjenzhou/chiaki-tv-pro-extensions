@@ -1,5 +1,7 @@
 # Device extensions
 
+- This repository owns all device-specific code, tests, rules and support notes, including preinstalled providers. Never publish personal identifiers, addresses, local network configuration or captured device data. Keep documentation general and place required non-unique matching facts only in the signed rule or driver.
+
 - Use hosts for TVs, projectors and boxes, controllers for gamepads, and peripherals for remotes and other accessories. Protocols and transports never become installable categories.
 - The installable identity is exactly one immediate child of a device category. Every current and future category must use the same contract. Keep repository categories and the application settings groups aligned.
 - One device package owns one ID, version, signed file, download, installation state and lifecycle. All component data lives inside that file. Commands operate on a package key only. Never publish per-component paths, indexes or independent versions. Reject a second package claiming the same device.
