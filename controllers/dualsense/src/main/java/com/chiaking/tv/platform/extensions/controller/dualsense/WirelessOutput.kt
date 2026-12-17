@@ -19,6 +19,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /** One bounded writer. No Android service calls occur on JNI, audio, or UI threads. */
 internal class WirelessOutput @JvmOverloads constructor(
@@ -29,10 +30,13 @@ internal class WirelessOutput @JvmOverloads constructor(
     suppressIdle: Boolean = false
 ) : NativeFeedbackOutput {
     private class Control(val data: ByteArray, val level: Int, val at: Long, val generation: Int)
+    private class PadState(val motorLeft: Int, val motorRight: Int, val rgb: Int, val playerSlot: Int,
+        val muteLed: Int, val flags: Int, val at: Long)
     private class UnitFrame(val data: ByteArray, val sequence: Long, val at: Long, val generation: Int,
         val receipt: WaveReceipt?)
     private val wake = ArrayBlockingQueue<Boolean>(1)
     private val controls = FeedbackMailbox<Control>(5)
+    private val pendingState = AtomicReference<PadState?>()
     // A synchronous write can span four arrivals in the existing 35 ms freshness window.
     private val units = FeedbackMailbox<UnitFrame>(if(packing == FeedbackPacking.PAIRED) 4 else 3)
     private val controlGeneration = AtomicInteger()
@@ -127,18 +131,60 @@ internal class WirelessOutput @JvmOverloads constructor(
 
     private fun queueControl(data: ByteArray, reduction: Int, stop: Boolean): Boolean {
         if(!hasTriggers) return false
-        if(stop) {
-            controlGeneration.incrementAndGet()
-            droppedControls.addAndGet(controls.clear())
+        synchronized(controls) {
+            val gen = if(stop) {
+                droppedControls.addAndGet(controls.clear())
+                controlGeneration.incrementAndGet()
+            } else controlGeneration.get()
+            if(controls.offer(Control(data, reduction, millis(), gen)))
+                droppedControls.incrementAndGet()
         }
-        if(controls.offer(Control(data, reduction, millis(), controlGeneration.get())))
-            droppedControls.incrementAndGet()
         wake.offer(true)
         return true
     }
 
     override fun releaseTriggers() {
         queueControl(neutralTrigger() + neutralTrigger(), 0, true)
+    }
+
+    override fun submitMotors(left: Int, right: Int): Boolean {
+        if(!running || port == null || left !in 0..255 || right !in 0..255) return false
+        enqueuePadState(PadState(left, right, 0, 0, 0, STATE_MOTORS, millis()))
+        return true
+    }
+
+    override fun submitLights(rgb: Int?, playerSlot: Int?, muteLed: Int?): Boolean {
+        if(!running || port == null) return false
+        var flags = 0
+        if(rgb != null) flags = flags or STATE_LIGHTBAR
+        if(playerSlot != null) {
+            if(playerSlot !in 0..4) return false
+            flags = flags or STATE_PLAYER
+        }
+        if(muteLed != null) {
+            if(muteLed !in MUTE_LED_OFF..MUTE_LED_BREATHING) return false
+            flags = flags or STATE_MUTE_LED
+        }
+        if(flags == 0) return false
+        enqueuePadState(PadState(0, 0, rgb ?: 0, playerSlot ?: 0, muteLed ?: 0, flags, millis()))
+        return true
+    }
+
+    private fun enqueuePadState(update: PadState) {
+        while(true) {
+            val prev = pendingState.get()
+            val merged = if(prev == null) update else PadState(
+                motorLeft = if((update.flags and STATE_MOTORS) != 0) update.motorLeft else prev.motorLeft,
+                motorRight = if((update.flags and STATE_MOTORS) != 0) update.motorRight else prev.motorRight,
+                rgb = if((update.flags and STATE_LIGHTBAR) != 0) update.rgb else prev.rgb,
+                playerSlot = if((update.flags and STATE_PLAYER) != 0) update.playerSlot else prev.playerSlot,
+                muteLed = if((update.flags and STATE_MUTE_LED) != 0) update.muteLed else prev.muteLed,
+                flags = prev.flags or update.flags,
+                at = update.at
+            )
+            if(pendingState.compareAndSet(prev, merged)) break
+        }
+        wake.offer(true)
     }
 
     override fun submitPcm(data: ByteArray) = submitPcm(data, null)
@@ -148,17 +194,21 @@ internal class WirelessOutput @JvmOverloads constructor(
         val sequence = seq.incrementAndGet()
         if(data.size != 120) { dropped.incrementAndGet(); return }
         receipt?.routed = true
-        if(units.offer(UnitFrame(data.copyOf(), sequence, millis(), waveGeneration.get(), receipt))) {
-            evictedUnits.incrementAndGet()
-            dropped.incrementAndGet()
+        synchronized(units) {
+            if(units.offer(UnitFrame(data.copyOf(), sequence, millis(), waveGeneration.get(), receipt))) {
+                evictedUnits.incrementAndGet()
+                dropped.incrementAndGet()
+            }
         }
         wake.offer(true)
     }
 
     override fun silencePcm() {
         if(!tactile || !running) return
-        waveGeneration.incrementAndGet()
-        dropped.addAndGet(units.clear())
+        synchronized(units) {
+            waveGeneration.incrementAndGet()
+            dropped.addAndGet(units.clear())
+        }
         wake.offer(true)
     }
 
@@ -176,8 +226,10 @@ internal class WirelessOutput @JvmOverloads constructor(
             } catch(_: Exception) {
                 failure = DiagnosticRoute.LINK_LOST
             } finally {
+                if(!closed.get() && failure == null) failure = DiagnosticRoute.LINK_LOST
                 dropped.addAndGet(units.clear())
                 droppedControls.addAndGet(controls.clear())
+                pendingState.set(null)
                 runCatching { channel.close() }
                 retired.countDown()
                 if(failure != null && !closed.get()) fault()
@@ -232,6 +284,16 @@ internal class WirelessOutput @JvmOverloads constructor(
                 val control = controls.poll()
                 if(control != null) writeEffect(channel, control)
                 if(!running) break
+                val state = pendingState.getAndSet(null)
+                if(state != null) {
+                    val age = millis() - state.at
+                    if(age in 0L..EFFECT_MAX_MS.toLong()) {
+                        val code = channel.padState(state.at, state.motorLeft, state.motorRight,
+                            state.rgb, state.playerSlot, state.muteLed, state.flags)
+                        if(code != OK && code != STALE && code != UNSUPPORTED) failure = radioStatus(code)
+                    }
+                }
+                if(!running) break
                 if(millis() >= keepAt) {
                     if(!accepted(channel.renew())) break
                     keepAt = millis() + 800
@@ -240,8 +302,12 @@ internal class WirelessOutput @JvmOverloads constructor(
                 if(tactile) {
                     while(waves.canOffer && running && waveGeneration.get() == waveStamp) {
                         val input = units.poll() ?: break
-                        if(input.generation != waveStamp || millis() - input.at !in 0L..WAVE_MAX_MS.toLong()) {
+                        if(input.generation != waveStamp) {
                             dropped.addAndGet(1 + waves.clear())
+                            continue
+                        }
+                        if(millis() - input.at !in 0L..WAVE_MAX_MS.toLong()) {
+                            expired(1 + waves.clear())
                             continue
                         }
                         val lost = waves.offer(input.sequence, input.at, input.data, input.receipt)
@@ -307,7 +373,7 @@ internal class WirelessOutput @JvmOverloads constructor(
                     }
                     continue
                 }
-                if(controls.hasItems() || (waves.canOffer && units.hasItems())) continue
+                if(controls.hasItems() || pendingState.get() != null || (waves.canOffer && units.hasItems())) continue
                 // A stopped source need not send quiet PCM. Only arm after a successful
                 // media write, and let real samples (including a padded tail) go first.
                 val quietIn = if(wait == Long.MAX_VALUE && lastMedia >= 0L)

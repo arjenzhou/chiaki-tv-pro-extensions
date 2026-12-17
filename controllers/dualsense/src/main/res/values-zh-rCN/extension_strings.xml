@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="pack_controller_help">仅匹配支持的手柄。蓝牙原生反馈仍需连接权限和系统支持。可在手柄设置中分别关闭扳机和握把触觉。</string>
+    <string name="pack_dualsense_help">仅匹配支持的手柄。USB 原生反馈需要 USB 权限和独立音频通道；蓝牙原生反馈需要蓝牙权限和系统支持。可在手柄设置中分别关闭扳机和握把触觉。</string>
 </resources>

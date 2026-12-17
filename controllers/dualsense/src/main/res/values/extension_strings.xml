@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="pack_controller_help">Only matching controllers use this driver. Native wireless feedback requires Bluetooth access and OS support. Trigger and grip feedback can be switched off separately.</string>
+    <string name="pack_dualsense_help">Only matching controllers use this driver. Native USB feedback requires USB permission and a dedicated audio channel; native Bluetooth feedback requires Bluetooth access and system support. Trigger and grip haptics can be switched off separately in Controller settings.</string>
 </resources>

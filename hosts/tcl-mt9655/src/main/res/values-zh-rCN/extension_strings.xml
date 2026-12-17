@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="pack_pointer_help">识别特定内置指针，避免干扰触控板。外接鼠标不受影响。</string>
-    <string name="pack_network_help">仅匹配指定平台和固件。还需在串流设置中单独允许暂停 Wi-Fi 直连监听，可能影响投屏发现。</string>
+    <string name="pack_tcl_mt9655_pointer_help">识别特定内置指针，避免干扰触控板。外接鼠标不受影响。</string>
+    <string name="pack_tcl_mt9655_network_help">仅匹配指定平台和固件。还需在串流设置中单独允许暂停 Wi-Fi 直连监听（可缓解 5 GHz Wi-Fi 周期卡顿，期间可能影响投屏发现）。</string>
 </resources>

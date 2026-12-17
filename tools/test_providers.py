@@ -3,6 +3,7 @@ from hashlib import sha256
 from pathlib import Path
 import re
 import unittest
+import xml.etree.ElementTree as ET
 
 import catalog
 
@@ -36,3 +37,18 @@ class ProviderTests(unittest.TestCase):
             self.assertNotIn((group, device), devices)
             devices.add((group, device))
         self.assertTrue(devices)
+
+    def test_extension_strings_are_unique_and_localized(self):
+        global_keys = set()
+        for src in sorted(p for p in catalog.ROOT.glob("*/*/src") if p.parents[1].name in catalog.SCHEMAS):
+            res = src / "main/res"
+            files = {p.parent.name: p for p in res.glob("values*/extension_strings.xml")}
+            self.assertEqual(set(files), {"values", "values-zh-rCN", "values-nl"}, src)
+            locale_keys = {name: {el.get("name") for el in ET.parse(path).findall("string")}
+                           for name, path in files.items()}
+            base = locale_keys["values"]
+            self.assertTrue(base, src)
+            for name, keys in locale_keys.items():
+                self.assertEqual(keys, base, f"{src}: {name}")
+            self.assertFalse(global_keys & base, f"duplicate extension string keys: {global_keys & base}")
+            global_keys |= base

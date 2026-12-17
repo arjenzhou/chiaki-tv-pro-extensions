@@ -100,8 +100,8 @@ def read_pad(p, short):
 def trigger(kind, args):
     require(len(args) == 10)
     family = {1: "连续阻力", 2: "卡点", 5: "关闭", 6: "振动", 0x11: "受限阻力", 0x12: "受限卡点",
-              0x21: "分区阻力", 0x22: "拉力与回弹", 0x23: "交替节奏", 0x25: "分区卡点",
-              0x26: "分区振动", 0x27: "双振幅切换"}.get(kind, "未确认")
+              0x21: "分区阻力", 0x22: "拉力与回弹", 0x23: "交替节奏", 0x24: "斜坡阻力",
+              0x25: "分区卡点", 0x26: "分区振动", 0x27: "双振幅切换"}.get(kind, "未确认")
     if not kind and not any(args):
         family = "空块"
     # Only the app's Kotlin decoder validates arguments and decides eligibility.

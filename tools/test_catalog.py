@@ -54,7 +54,7 @@ class CatalogTests(unittest.TestCase):
                 (root / first).write_bytes(signed)
                 with self.assertRaisesRegex(ValueError, "increase catalog serial"):
                     catalog.build(1, key)
-                (root / second).write_bytes(newer.replace(b"id=", b"id=changed.", 1))
+                (root / second).write_bytes(newer.replace(b"id=controller.", b"id=controller.changed-", 1))
                 with self.assertRaisesRegex(ValueError, "changed rule id"):
                     catalog.build(2, key)
                 (root / second).write_bytes(newer)
@@ -87,7 +87,8 @@ class CatalogTests(unittest.TestCase):
             kind, slug, version, _ = first.parts
             other = Path(kind, "another-owner", version, "profile.ctp")
             duplicate = body.replace(("\t" + slug + "\t").encode(), b"\tanother-owner\t", 1)
-            duplicate = duplicate.replace(b"id=", b"id=other.", 1)
+            prefix = {"hosts": b"host.", "controllers": b"controller.", "peripherals": b"remote."}[kind]
+            duplicate = duplicate.replace(b"id=" + prefix, b"id=" + prefix + b"other-", 1)
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp, "extensions")
                 key = Path(tmp, "test.pem")

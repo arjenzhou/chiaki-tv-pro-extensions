@@ -7,6 +7,7 @@ import static com.chiaking.tv.platform.transport.RadioSpec.*;
 
 /** DualSense Bluetooth reports for adaptive triggers and grip audio. */
 final class DualSenseReports implements PadDriver.Encoder {
+    private static final byte[] PLAYER_LEDS = { 0x04, 0x0a, 0x15, 0x1b, 0x1f };
     private int sequence;
     private int media;
     static byte[] neutral() {
@@ -32,6 +33,12 @@ final class DualSenseReports implements PadDriver.Encoder {
             case 0x26:
                 return zones > 0 && zones < 1024 && (b[off+6] & 0xc0) == 0 &&
                     (m != 0x26 || b[off+9] != 0);
+            case 0x24:
+                if (a > 8 || c <= a || c > 9 || d < 1 || d > 8) return false;
+                int endStrength = b[off+4] & 255;
+                if (endStrength < 1 || endStrength > 8) return false;
+                for (int i = 5; i <= 10; i++) if (b[off+i] != 0) return false;
+                return true;
             case 0x25:
                 return zones < 512 && (zones & 3) == 0 && Integer.bitCount(zones) == 2 && d <= 7;
             case 0x22:
@@ -59,6 +66,52 @@ final class DualSenseReports implements PadDriver.Encoder {
         System.arraycopy(lr, 11, b, 13, 11);
         System.arraycopy(lr, 0, b, 24, 11);
         b[39] = (byte)(reduction << 4);
+        return seal(b);
+    }
+
+    @Override public byte[] padState(int motorLeft, int motorRight, int rgb, int playerSlot, int muteLed, int flags) {
+        if (!validPadState(motorLeft, motorRight, playerSlot, muteLed, flags)) return null;
+        byte[] b = new byte[78];
+        b[0] = 0x31;
+        b[1] = (byte)((sequence++ & 15) << 4);
+        b[2] = 0x10;
+        int f0 = 0, f1 = 0, f2 = 0;
+        if ((flags & STATE_MOTORS) != 0) {
+            f0 |= 0x03;
+            f2 |= 0x04;
+            b[5] = (byte)motorRight;
+            b[6] = (byte)motorLeft;
+        }
+        if ((flags & STATE_MUTE_LED) != 0) {
+            f1 |= 0x01;
+            b[11] = (byte)muteLed;
+        }
+        if ((flags & STATE_PLAYER) != 0) {
+            f1 |= 0x10;
+            f2 |= 0x01;
+            b[45] = 0;
+            b[46] = (byte)(PLAYER_LEDS[playerSlot] | 0x20);
+        }
+        if ((flags & STATE_LIGHTBAR) != 0) {
+            f1 |= 0x04;
+            b[47] = (byte)((rgb >>> 16) & 255);
+            b[48] = (byte)((rgb >>> 8) & 255);
+            b[49] = (byte)(rgb & 255);
+        }
+        b[3] = (byte)f0;
+        b[4] = (byte)f1;
+        b[41] = (byte)f2;
+        return seal(b);
+    }
+
+    @Override public byte[] releaseState() {
+        byte[] b = new byte[78];
+        b[0] = 0x31;
+        b[1] = (byte)((sequence++ & 15) << 4);
+        b[2] = 0x10;
+        b[3] = 0x03;
+        b[4] = 0x09;
+        b[41] = 0x04;
         return seal(b);
     }
 

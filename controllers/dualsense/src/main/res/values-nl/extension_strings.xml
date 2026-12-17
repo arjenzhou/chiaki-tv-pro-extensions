@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="pack_controller_help">Alleen geschikte controllers gebruiken dit stuurprogramma. Draadloze feedback vereist bluetooth-toegang en systeemondersteuning. Triggerfeedback en trillingen kunnen apart uit.</string>
+    <string name="pack_dualsense_help">Alleen geschikte controllers gebruiken dit stuurprogramma. Native USB-feedback vereist USB-toestemming en een eigen audiokanaal; native draadloze feedback vereist bluetooth-toegang en systeemondersteuning. Triggerfeedback en stereofeedback in de handgrepen kunnen apart uit in Controller-instellingen.</string>
 </resources>

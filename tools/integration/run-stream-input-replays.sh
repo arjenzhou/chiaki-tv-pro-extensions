@@ -31,7 +31,12 @@ resources="$tmp/shared/chiaki-device-packs"
 mkdir -p "$resources" "$tmp/shared/META-INF/services"
 cp "$extensions"/{tools/preinstalled.sha256,catalog.v2} "$resources/"
 (cd "$extensions" && cp --parents */*/*/profile.ctp "$resources/")
-cat "$extensions"/{controllers,hosts,peripherals}/*/src/main/provider | sort > "$tmp/shared/META-INF/services/com.chiaking.tv.platform.packs.DeviceProvider"
+python3 -c '
+import pathlib, sys
+root = pathlib.Path(sys.argv[1])
+names = sorted({p.read_text("ascii").strip() for p in root.glob("*/*/src/main/provider") if p.parents[2].name in {"controllers", "hosts", "peripherals"}})
+pathlib.Path(sys.argv[2]).write_text("\n".join(names) + "\n", "ascii")
+' "$extensions" "$tmp/shared/META-INF/services/com.chiaking.tv.platform.packs.DeviceProvider"
 bridge=app/src/main/java/com/metallic/chiaki/lib/Chiaki.kt
 { printf 'package com.metallic.chiaki.lib\nimport kotlin.math.abs\n'; sed -n '/^private fun maxAbs/,/^class QuitReason/{ /^class QuitReason/d; p; }' "$bridge"; } > "$tmp/ControllerState.kt"
 { printf 'package com.chiaking.tv.session\nimport android.view.MotionEvent\n'; sed -n '/^internal fun physicalTouchpadClick/,/^internal enum class PadCapture/p' "$src/PadPointer.kt"; } > "$tmp/PadPointer.kt"

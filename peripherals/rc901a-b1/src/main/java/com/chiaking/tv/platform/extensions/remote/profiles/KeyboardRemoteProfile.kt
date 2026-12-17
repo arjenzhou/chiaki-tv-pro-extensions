@@ -15,6 +15,7 @@ import com.chiaking.tv.platform.input.InputCapabilities
 import com.chiaking.tv.platform.input.LocalRemoteKey
 import com.chiaking.tv.platform.input.RemoteKey
 import com.chiaking.tv.platform.input.RemoteAdapter
+import java.util.Locale
 
 internal class RemoteProvider : DeviceProvider {
     override val type = PackType.PERIPHERAL
@@ -23,12 +24,13 @@ internal class RemoteProvider : DeviceProvider {
     override val components = mapOf("keyboard-dpad" to setOf("axis", "keys"))
     override fun accepts(key: PackKey, id: String) = id == "remote." + key.slug
     override fun parse(profile: DeviceProfile) = KeyboardRemoteProfile(profile)
-    override fun help(component: String) = R.string.pack_remote_help
+    override fun help(component: String) = R.string.pack_rc901a_b1_help
 }
 
 internal class KeyboardRemoteProfile(profile: DeviceProfile) : DeviceTargets, RemoteAdapter {
     override val identities: List<List<String>>
     private val keys: Map<Int, LocalRemoteKey>
+    private val baseName: String
 
     init {
         for(field in listOf("vid", "pid")) {
@@ -43,19 +45,21 @@ internal class KeyboardRemoteProfile(profile: DeviceProfile) : DeviceTargets, Re
             require(split.size == 2)
             split[0].packNumber(767) to LocalRemoteKey.valueOf(split[1])
         }.also { require(it.size == entries.size) }
+        val rawName = profile.value("name").trim()
+        baseName = if(rawName.lowercase(Locale.ROOT).endsWith(" keyboard"))
+            rawName.dropLast(" keyboard".length) else rawName
         identities = listOf(listOf(profile.value("vid"), profile.value("pid"),
-            profile.value("name").lowercase().removeSuffix(" keyboard")))
+            baseName.lowercase(Locale.ROOT)))
     }
 
     override val rule = profile.rule
     private val vendor = profile.number("vid")
     private val product = profile.number("pid")
-    private val label = profile.value("name")
 
     override fun matches(device: InputCapabilities): Boolean {
         if(device.virtual || device.vendorId != vendor || device.productId != product) return false
         val name = device.name.trim()
-        if(!name.equals(label + " Keyboard", true) && !name.equals(label, true)) return false
+        if(!name.equals(baseName + " Keyboard", true) && !name.equals(baseName, true)) return false
         return device.supports(InputDevice.SOURCE_KEYBOARD) && device.supports(InputDevice.SOURCE_DPAD) &&
             !device.supports(InputDevice.SOURCE_GAMEPAD) && device.gameButtonCount == 0 &&
             device.joystickAxes.all { it == MotionEvent.AXIS_GENERIC_1 }

@@ -15,7 +15,7 @@ internal class DualSenseProvider : DeviceProvider {
     override val fields = setOf("models")
     override val components = mapOf(recipe to emptySet<String>())
     override fun accepts(key: PackKey, id: String) = key == KEY && id == "controller.dualsense"
-    override fun help(component: String) = R.string.pack_controller_help
+    override fun help(component: String) = R.string.pack_dualsense_help
     override fun parse(profile: DeviceProfile): ControllerTargets = Models(profile)
 
     companion object { val KEY = PackKey(PackType.CONTROLLER, "dualsense") }

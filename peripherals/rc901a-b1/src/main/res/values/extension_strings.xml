@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="pack_remote_help">Remote navigation on matching devices, independent of the TV brand.</string>
+    <string name="pack_rc901a_b1_help">Remote navigation (Back, Confirm and Menu without taking a player slot), matched by model and key capabilities across TV brands.</string>
 </resources>

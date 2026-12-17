@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="pack_remote_help">遥控器导航。按遥控器型号和按键能力匹配，可跨电视品牌使用。</string>
+    <string name="pack_rc901a_b1_help">遥控器本机导航（返回、确认与菜单，不占用玩家槽），按型号和按键能力匹配，可跨电视品牌使用。</string>
 </resources>

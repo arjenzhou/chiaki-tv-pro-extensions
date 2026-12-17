@@ -39,6 +39,63 @@ internal fun actuatorStatus(report: ByteArray): String? {
     return side(43, codes ushr 4) + "/" + side(42, codes and 15)
 }
 
+/** Extract battery percentage from a 64-byte USB Input report 0x01 (status[0] at byte 53). */
+internal fun usbBatteryPercent(report: ByteArray): Int? {
+    if(report.size != 64 || report[0] != 1.toByte()) return null
+    val status = report[53].toInt() and 255
+    val level = status and 15
+    val state = status ushr 4
+    return when(state) {
+        0, 1 -> if(level <= 10) minOf(level * 10 + 5, 100) else null
+        2 -> 100
+        else -> null
+    }
+}
+
+internal data class DualSenseImuCalibration(
+    val gyroPitchBias: Int, val gyroYawBias: Int, val gyroRollBias: Int,
+    val gyroPitchScale: Float, val gyroYawScale: Float, val gyroRollScale: Float,
+    val accelXBias: Int, val accelYBias: Int, val accelZBias: Int,
+    val accelXScale: Float, val accelYScale: Float, val accelZScale: Float
+)
+
+/** Parse 41-byte USB Feature Report 0x05 factory IMU calibration (hid-playstation layout). */
+internal fun parseImuCalibration(feature: ByteArray): DualSenseImuCalibration? {
+    if(feature.size < 35 || feature[0] != 5.toByte()) return null
+    fun s16(i: Int) = ((feature[i].toInt() and 255) or (feature[i + 1].toInt() shl 8)).toShort().toInt()
+    val pitchBias = s16(1)
+    val yawBias = s16(3)
+    val rollBias = s16(5)
+    val pitchPlus = s16(7); val pitchMinus = s16(9)
+    val yawPlus = s16(11); val yawMinus = s16(13)
+    val rollPlus = s16(15); val rollMinus = s16(17)
+    val speedPlus = s16(19); val speedMinus = s16(21)
+    val accXPlus = s16(23); val accXMinus = s16(25)
+    val accYPlus = s16(27); val accYMinus = s16(29)
+    val accZPlus = s16(31); val accZMinus = s16(33)
+    val speed2x = speedPlus + speedMinus
+    val pitchDen = pitchPlus - pitchMinus
+    val yawDen = yawPlus - yawMinus
+    val rollDen = rollPlus - rollMinus
+    val accXRange = accXPlus - accXMinus
+    val accYRange = accYPlus - accYMinus
+    val accZRange = accZPlus - accZMinus
+    if(speed2x == 0 || pitchDen == 0 || yawDen == 0 || rollDen == 0 ||
+        accXRange == 0 || accYRange == 0 || accZRange == 0) return null
+    return DualSenseImuCalibration(
+        gyroPitchBias = pitchBias, gyroYawBias = yawBias, gyroRollBias = rollBias,
+        gyroPitchScale = speed2x.toFloat() / pitchDen.toFloat(),
+        gyroYawScale = speed2x.toFloat() / yawDen.toFloat(),
+        gyroRollScale = speed2x.toFloat() / rollDen.toFloat(),
+        accelXBias = accXPlus - accXRange / 2,
+        accelYBias = accYPlus - accYRange / 2,
+        accelZBias = accZPlus - accZRange / 2,
+        accelXScale = 2f / accXRange.toFloat(),
+        accelYScale = 2f / accYRange.toFloat(),
+        accelZScale = 2f / accZRange.toFloat()
+    )
+}
+
 /** 30 incoming frames per 10 ms vs 32 frames per radio report. Preserve order and channel sign.
  * At most one complete report per input unit. An idle flush pads just the last report once. */
 internal class DualSenseWirelessPcm {

@@ -77,19 +77,23 @@ def parse(body, path):
         for component in names:
             required.update(definitions[component].split())
     check(set(attrs) == required and attrs["recipe"] == recipe, path)
-    check(re.fullmatch(r"[a-z][a-z0-9.-]{0,63}", attrs["id"]), path)
+    prefix = {"hosts": "host.", "controllers": "controller.", "peripherals": "remote."}[kind]
+    check(re.fullmatch(r"[a-z][a-z0-9.-]{0,63}", attrs["id"]) and attrs["id"].startswith(prefix), path)
     if kind == "peripherals":
         check(all(re.fullmatch(r"[0-9a-f]{4}", attrs[k]) for k in ("vid", "pid")), path)
-        owners = [(kind, attrs["vid"], attrs["pid"], attrs["name"].lower().removesuffix(" keyboard"))]
+        owners = [(kind, attrs["vid"], attrs["pid"], attrs["name"].strip().lower().removesuffix(" keyboard"))]
         check("0000" not in (attrs["vid"], attrs["pid"]), path)
         if "keyboard-dpad" in names:
             validate_navigation(attrs, path)
     elif kind == "hosts":
-        facts = "brand model device board hardware soc firmware".split()
-        check(all(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9 ._()+-]{0,63}", attrs[k])
-                  and attrs[k].lower() != "unknown" for k in facts), path)
-        check(valid_number(attrs["api"]) and 24 <= int(attrs["api"]) <= 99, path)
-        owners = [(kind, *(attrs[k].lower() for k in facts[:-1]))]
+        facts = "brand model device board hardware soc".split()
+        fact_re = r"[a-zA-Z0-9][a-zA-Z0-9 ._()+-]{0,63}"
+        check(all(re.fullmatch(fact_re, attrs[k]) and attrs[k].lower() != "unknown" for k in facts), path)
+        firmwares = attrs["firmware"].split(",")
+        check(1 <= len(firmwares) <= 16 and len(set(firmwares)) == len(firmwares) and
+              all(re.fullmatch(fact_re, fw) and fw.lower() != "unknown" for fw in firmwares), path)
+        check(valid_number(attrs["api"]) and 31 <= int(attrs["api"]) <= 99, path)
+        owners = [(kind, *(attrs[k].lower() for k in facts))]
         if "internal-pointer" in names:
             check(all(re.fullmatch(r"[0-9a-f]{4}", attrs[k]) for k in ("pointer.vid", "pointer.pid")), path)
             check(attrs["pointer.sources"] == "mouse,relative,relative-touchpad", path)
@@ -112,7 +116,7 @@ def sha(data):
 def unpack(data, tag):
     check(len(data) <= MAX_CATALOG, "file too long")
     heading, body = data.split(b"\n", 1)
-    check(re.fullmatch(rb"p256-sha256 [a-f0-9]{16,144}", heading), tag)
+    check(re.fullmatch(rb"p256-sha256 (?:[a-f0-9]{2}){8,72}", heading), tag)
     signature = bytes.fromhex(heading.decode().split(" ")[1])
     with tempfile.TemporaryDirectory() as tmp:
         sig = Path(tmp, "sig")
@@ -207,16 +211,21 @@ def build(serial, key=None):
             check(owners.setdefault(claim, name) == name, "device split between packages")
         check(ids.setdefault(rule, name) == name, "conflicting rule id")
         check(rules.setdefault(name, rule) == rule, "changed rule id")
-        releases[kind, slug, revision] = (title, len(data), sha(data), rule, components, minimum)
+        releases[kind, slug, revision] = (title, len(data), sha(data), rule, components, minimum, set(claims))
     check(0 < len(rules) <= 64 and len(releases) <= MAX_VERSIONS, "invalid number of extensions")
     rows = ["CTPE-CATALOG/2\t" + str(serial)]
     previous_parts = {}
+    previous_claims = {}
     for (kind, slug, version), values in sorted(releases.items()):
         # The entire history is signed. A client may need a previous, still compatible revision.
-        parts = set(values[4].split(","))
+        *row_values, claim_set = values
+        parts = set(row_values[4].split(","))
         check(previous_parts.get((kind, slug), set()) <= parts, "incomplete device upgrade")
+        if kind == "controllers":
+            check(previous_claims.get((kind, slug), set()) <= claim_set, "incomplete device upgrade")
+            previous_claims[kind, slug] = claim_set
         previous_parts[kind, slug] = parts
-        rows.append("\t".join(map(str, (kind, slug, version, *values))))
+        rows.append("\t".join(map(str, (kind, slug, version, *row_values))))
     body = ("\n".join(rows) + "\n").encode()
     check(len(body) + 157 <= MAX_CATALOG, "catalog too large")
     if key:

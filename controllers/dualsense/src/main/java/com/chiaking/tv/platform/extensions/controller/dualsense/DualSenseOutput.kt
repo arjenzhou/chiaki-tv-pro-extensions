@@ -41,11 +41,14 @@ internal class DualSenseOutput(
     private val triggerLane = ScheduledThreadPoolExecutor(1)
     private val pcm = FeedbackMailbox<TimedPcm>(3)
     private val trigger = AtomicReference<TriggerWrite?>()
+    private val pendingState = AtomicReference<StateWrite?>()
     private val pcmQueued = AtomicBoolean()
     private val triggerQueued = AtomicBoolean()
+    private val stateQueued = AtomicBoolean()
     private val closed = AtomicBoolean()
     private val active = AtomicBoolean()
     private val epoch = AtomicLong()
+    private val pcmEpoch = AtomicLong()
     private val resampler = DualSensePcm()
     private val quad = ShortArray(480 * 4 * 4)
     private val silence = ShortArray(1920 * 4)
@@ -65,14 +68,20 @@ internal class DualSenseOutput(
     private val triggerWrites = AtomicInteger()
     private val routeListener: () -> Unit = {
         if(!routed()) {
+            val stamp = epoch.get()
             muteTrack()
             routeVerified = false
-            if(active.get() && !closed.get()) enqueue(pcmLane) { routeLost() }
+            if(active.get() && !closed.get()) enqueue(pcmLane) { routeLost(stamp) }
         }
     }
 
-    private data class TimedPcm(val data: ByteArray, val time: Long, val epoch: Long)
+    private data class TimedPcm(val data: ByteArray, val time: Long, val epoch: Long, val pcmEpoch: Long)
     private data class TriggerWrite(val data: ByteArray, val time: Long, val epoch: Long)
+    private data class StateWrite(
+        val motorLeft: Int, val motorRight: Int, val setMotors: Boolean,
+        val rgb: Int?, val playerSlot: Int?, val muteLed: Int?,
+        val time: Long, val epoch: Long
+    )
 
     init {
         audio?.onRouteChanged(routeListener)
@@ -83,8 +92,12 @@ internal class DualSenseOutput(
         triggerWrite != DiagnosticRoute.WRITE_FAILED
     private val probePending = AtomicBoolean()
     @Volatile private var nextProbe = 0L
+    @Volatile private var probeFailures = 0
     @Volatile private var reading = "unknown"
     @Volatile private var sampledAt = -1L
+    @Volatile private var batteryPct: Int? = null
+    @Volatile private var imuCalibration: DualSenseImuCalibration? = null
+    @Volatile private var stateSent = false
 
     // Only diagnostics polls an already granted and non-forcibly owned HID interface.
     // Read the current Input report (not the interrupt queue). Never store buttons or motion.
@@ -101,21 +114,31 @@ internal class DualSenseOutput(
                     connection.readInput(1, buffer, 12)
                 }.getOrDefault(-1)
                 val status = if(bytes == buffer.size) actuatorStatus(buffer) else null
+                val battery = if(bytes == buffer.size) usbBatteryPercent(buffer) else null
                 buffer.fill(0)
                 if(!valid(stamp)) return@enqueue
-                reading = status ?: "unavailable"
+                if(battery != null) batteryPct = battery
                 sampledAt = now()
-                nextProbe = if(status == null) Long.MAX_VALUE else sampledAt + 250
+                if(status != null) {
+                    probeFailures = 0
+                    reading = status
+                    nextProbe = sampledAt + 250
+                } else {
+                    probeFailures = (probeFailures + 1).coerceAtMost(3)
+                    reading = "unavailable"
+                    nextProbe = sampledAt + if(probeFailures >= 3) 3000L else 500L
+                }
             } finally { probePending.set(false) }
         }) probePending.set(false)
     }
 
     override fun readback() = when {
         !hasTriggers -> "unknown"
-        reading == "unavailable" -> reading
-        sampledAt < 0L || now() - sampledAt > 1100L -> "unknown"
+        sampledAt < 0L || now() - sampledAt > (if(reading == "unavailable") 3500L else 1100L) -> "unknown"
         else -> reading
     }
+
+    override fun batteryPercent(): Int? = if(hasTriggers) batteryPct else null
 
     override val pcmActive get() = routeVerified && active.get() && !closed.get() &&
         now() - lastAccepted < 90
@@ -130,7 +153,7 @@ internal class DualSenseOutput(
 
     override fun submitPcm(data: ByteArray) {
         if(audio == null || !active.get() || closed.get()) return
-        if(pcm.offer(TimedPcm(data, now(), epoch.get()))) pcmDropped.incrementAndGet()
+        if(pcm.offer(TimedPcm(data.copyOf(), now(), epoch.get(), pcmEpoch.get()))) pcmDropped.incrementAndGet()
         pumpPcm()
     }
 
@@ -139,24 +162,61 @@ internal class DualSenseOutput(
         return enqueueTriggers(data.copyOfRange(0, 11), data.copyOfRange(11, 22), level.triggerReduction())
     }
 
+    override fun submitMotors(left: Int, right: Int): Boolean {
+        if(usb == null || !active.get() || closed.get() || left !in 0..255 || right !in 0..255) return false
+        enqueueState(StateWrite(left, right, true, null, null, null, now(), epoch.get()))
+        return true
+    }
+
+    override fun submitLights(rgb: Int?, playerSlot: Int?, muteLed: Int?): Boolean {
+        if(usb == null || !active.get() || closed.get()) return false
+        if(rgb == null && playerSlot == null && muteLed == null) return false
+        if(playerSlot != null && playerSlot !in 0..4) return false
+        if(muteLed != null && muteLed !in 0..2) return false
+        enqueueState(StateWrite(0, 0, false, rgb, playerSlot, muteLed, now(), epoch.get()))
+        return true
+    }
+
+    private fun enqueueState(update: StateWrite) {
+        while(true) {
+            val prev = pendingState.get()
+            val merged = if(prev == null || prev.epoch != update.epoch) update else StateWrite(
+                motorLeft = if(update.setMotors) update.motorLeft else prev.motorLeft,
+                motorRight = if(update.setMotors) update.motorRight else prev.motorRight,
+                setMotors = prev.setMotors || update.setMotors,
+                rgb = update.rgb ?: prev.rgb,
+                playerSlot = update.playerSlot ?: prev.playerSlot,
+                muteLed = update.muteLed ?: prev.muteLed,
+                time = update.time,
+                epoch = update.epoch
+            )
+            if(pendingState.compareAndSet(prev, merged)) break
+        }
+        pumpState()
+    }
+
     override fun silencePcm() {
         val track = audio ?: return
         if(closed.get()) return
         val stamp = epoch.get()
+        pcmEpoch.incrementAndGet()
         pcmDropped.addAndGet(pcm.clear())
         muteTrack()
         enqueue(pcmLane) {
             if(!valid(stamp)) return@enqueue
+            muteTrack()
             currentPcm = null
             progress = null
             lastAccepted = Long.MIN_VALUE / 2
             resampler.reset()
-            runCatching {
+            if(!routeVerified || !routed()) return@enqueue
+            val written = runCatching {
                 track.pause()
                 track.flush()
                 track.play()
                 track.write(silence, 0, silence.size)
-            }.onFailure { markPcmFailure() }
+            }.getOrDefault(-1)
+            if(written < 0) markPcmFailure()
         }
     }
 
@@ -179,18 +239,35 @@ internal class DualSenseOutput(
         val stamp = epoch.incrementAndGet()
         pcmDropped.addAndGet(pcm.clear())
         trigger.set(null)
-        if(value) enqueue(pcmLane) {
-            if(valid(stamp)) {
-                faultSent.set(false)
-                lastAccepted = Long.MIN_VALUE / 2
-                pcmWrite = opening.pcmStatus
-                try {
-                    muteTrack()
-                    audio?.play()
-                    // Route discovery uses only silence until the actual playing device is validated.
-                    audio?.write(silence, 0, silence.size)
-                } catch(_: IllegalStateException) { markPcmFailure() }
-                if(audio != null) verifyRoute(stamp, 0)
+        pendingState.set(null)
+        if(value) {
+            nextProbe = 0L
+            probeFailures = 0
+            reading = "unknown"
+            sampledAt = -1L
+            batteryPct = null
+            stateSent = false
+            if(usb != null) enqueue(triggerLane) {
+                if(!valid(stamp)) return@enqueue
+                val feature = ByteArray(41)
+                val read = runCatching { usb.readFeature(5, feature, 20) }.getOrDefault(-1)
+                val parsed = if(read >= 35) parseImuCalibration(feature) else null
+                feature.fill(0)
+                if(parsed != null && valid(stamp)) imuCalibration = parsed
+            }
+            enqueue(pcmLane) {
+                if(valid(stamp)) {
+                    faultSent.set(false)
+                    lastAccepted = Long.MIN_VALUE / 2
+                    pcmWrite = opening.pcmStatus
+                    val result = runCatching {
+                        muteTrack()
+                        audio?.play()
+                        // Route discovery uses only silence until the actual playing device is validated.
+                        audio?.write(silence, 0, silence.size) ?: 0
+                    }.getOrDefault(-1)
+                    if(result < 0) markPcmFailure() else if(audio != null) verifyRoute(stamp, 0)
+                }
             }
         } else {
             muteTrack()
@@ -215,8 +292,8 @@ internal class DualSenseOutput(
         } else failRoute()
     }
 
-    private fun routeLost() {
-        if(!active.get() || closed.get()) return
+    private fun routeLost(stamp: Long) {
+        if(!valid(stamp) || routed()) return
         // A transient null route during initial play is still being verified with silent frames.
         if(pcmWrite == DiagnosticRoute.ROUTE_CHECKING || pcmWrite == DiagnosticRoute.ROUTE_MISSING) return
         failRoute()
@@ -253,7 +330,7 @@ internal class DualSenseOutput(
         if(!routeVerified) return false
         if(!routed()) { failRoute(); return false }
         val packet = currentPcm ?: pcm.poll() ?: return false
-        if(!valid(packet.epoch) || now() - packet.time > 35) {
+        if(!valid(packet.epoch) || packet.pcmEpoch != pcmEpoch.get() || now() - packet.time > 35) {
             pcmDropped.incrementAndGet()
             currentPcm = null
             progress = null
@@ -268,16 +345,29 @@ internal class DualSenseOutput(
         }
         currentPcm = packet
         // Set gain only after the post-play route check, then sample again for every partial write.
-        if(!valid(packet.epoch)) return false
+        if(!valid(packet.epoch) || packet.pcmEpoch != pcmEpoch.get()) {
+            currentPcm = null
+            progress = null
+            return false
+        }
         if(!routed()) { failRoute(); return false }
+        var stale = false
         val written = runCatching {
             if(audible.compareAndSet(false, true) && !track.audible(true)) {
                 audible.set(false)
                 return@runCatching -1
             }
-            if(valid(packet.epoch) && routed())
-                track.write(quad, pending.offset, pending.remaining) else -1
+            if(!valid(packet.epoch) || packet.pcmEpoch != pcmEpoch.get()) {
+                stale = true
+                return@runCatching 0
+            }
+            if(routed()) track.write(quad, pending.offset, pending.remaining) else -1
         }.getOrDefault(-1)
+        if(stale || !valid(packet.epoch) || packet.pcmEpoch != pcmEpoch.get()) {
+            currentPcm = null
+            progress = null
+            return false
+        }
         if(!routed()) { failRoute(); return false }
         if(written > 0) pcmFramesWritten.addAndGet((written / 4).toLong())
         return when(pending.advance(written)) {
@@ -331,6 +421,27 @@ internal class DualSenseOutput(
         }) triggerQueued.set(false)
     }
 
+    private fun pumpState() {
+        if(!stateQueued.compareAndSet(false, true)) return
+        if(!enqueue(triggerLane) {
+            try {
+                pendingState.getAndSet(null)?.let {
+                    if(valid(it.epoch) && now() - it.time in 0L..120L) {
+                        val report = dualSensePadStateReport(
+                            motorLeft = it.motorLeft, motorRight = it.motorRight,
+                            setMotors = it.setMotors, rgb = it.rgb,
+                            playerSlot = it.playerSlot, muteLed = it.muteLed
+                        )
+                        if(writeTrigger(report)) stateSent = true
+                    }
+                }
+            } finally {
+                stateQueued.set(false)
+                if(active.get() && pendingState.get() != null) pumpState()
+            }
+        }) stateQueued.set(false)
+    }
+
     private fun writeTrigger(report: ByteArray): Boolean {
         val connection = usb ?: return false
         return runCatching { connection.writeOutput(report, 45) }.getOrDefault(false)
@@ -342,6 +453,10 @@ internal class DualSenseOutput(
         val report = dualSenseTriggerReport(off, off, 0)
         if(!writeTrigger(report) && !writeTrigger(report)) triggerWrite = DiagnosticRoute.WRITE_FAILED
         else triggerWrite = DiagnosticRoute.RESET
+        if(stateSent) {
+            stateSent = false
+            writeTrigger(dualSenseReleaseStateReport())
+        }
     }
 
     private fun muteTrack() {
@@ -366,6 +481,7 @@ internal class DualSenseOutput(
         active.set(false)
         epoch.incrementAndGet()
         trigger.set(null)
+        pendingState.set(null)
         muteTrack()
         runCatching { audio?.onRouteChanged(null) }
         enqueue(pcmLane) { stopPcm(); runCatching { audio?.close() } }
@@ -378,8 +494,9 @@ internal class DualSenseOutput(
     }
 
     override fun awaitClosed(): Boolean {
-        val pcmDone = pcmLane.awaitTermination(400, TimeUnit.MILLISECONDS)
-        val triggerDone = triggerLane.awaitTermination(400, TimeUnit.MILLISECONDS)
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(400)
+        val pcmDone = pcmLane.awaitTermination((deadline - System.nanoTime()).coerceAtLeast(0L), TimeUnit.NANOSECONDS)
+        val triggerDone = triggerLane.awaitTermination((deadline - System.nanoTime()).coerceAtLeast(0L), TimeUnit.NANOSECONDS)
         return pcmDone && triggerDone
     }
 

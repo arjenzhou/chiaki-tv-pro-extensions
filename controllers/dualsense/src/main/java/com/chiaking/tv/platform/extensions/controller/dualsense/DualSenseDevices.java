@@ -40,13 +40,17 @@ public final class DualSenseDevices {
 
         /** Compare a label only after the host established a unique matching USB device. */
         public boolean compatibleAudioName(String name) {
-            return specificName(name) || "Wireless Controller".equalsIgnoreCase(name);
+            if (name == null) return false;
+            String clean = name.trim();
+            return specificName(clean) || "Wireless Controller".equalsIgnoreCase(clean);
         }
 
         /** An unambiguous, bonded peer must also have the expected device class and name. */
         public boolean compatibleName(String name) {
-            return (label + " Wireless Controller").equalsIgnoreCase(name)
-                || "Wireless Controller".equalsIgnoreCase(name);
+            if (name == null) return false;
+            String clean = name.trim();
+            return (label + " Wireless Controller").equalsIgnoreCase(clean)
+                || "Wireless Controller".equalsIgnoreCase(clean);
         }
     }
 
