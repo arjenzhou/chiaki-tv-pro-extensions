@@ -198,16 +198,3 @@ class ControllerInputTest : com.chiaking.tv.platform.packs.WithInstalledProfiles
         }
     }
 }
-
-// Fixture only: construct a pair of preclassified motor magnitudes for arbitration tests.
-internal fun pcmRumble(frame: ByteArray): PadRumble {
-    var left = 0
-    var right = 0
-    for(i in 0 until (frame.size / 4) * 4 step 4) {
-        fun sample(offset: Int): Int =
-            kotlin.math.abs(((frame[offset].toInt() and 255) or (frame[offset + 1].toInt() shl 8)).toShort().toInt())
-        left = maxOf(left, sample(i))
-        right = maxOf(right, sample(i + 2))
-    }
-    return PadRumble(left * 255 / 32768, right * 255 / 32768, fromPcm = true)
-}

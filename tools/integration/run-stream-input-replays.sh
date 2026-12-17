@@ -31,7 +31,7 @@ resources="$tmp/shared/chiaki-device-packs"
 mkdir -p "$resources" "$tmp/shared/META-INF/services"
 cp "$extensions"/{tools/preinstalled.sha256,catalog.v2} "$resources/"
 (cd "$extensions" && cp --parents */*/*/profile.ctp "$resources/")
-cat "$extensions"/*/*/src/main/provider | sort > "$tmp/shared/META-INF/services/com.chiaking.tv.platform.packs.DeviceProvider"
+cat "$extensions"/{controllers,hosts,peripherals}/*/src/main/provider | sort > "$tmp/shared/META-INF/services/com.chiaking.tv.platform.packs.DeviceProvider"
 cat > "$tmp/Resources.kt" <<'KOTLIN'
 package com.chiaking.tv
 object R {
