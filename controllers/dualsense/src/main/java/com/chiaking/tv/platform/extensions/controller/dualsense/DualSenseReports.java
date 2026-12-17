@@ -109,9 +109,7 @@ final class DualSenseReports implements PadDriver.Encoder {
         b[0] = 0x31;
         b[1] = (byte)((sequence++ & 15) << 4);
         b[2] = 0x10;
-        b[3] = 0x03;
         b[4] = 0x09;
-        b[41] = 0x04;
         return seal(b);
     }
 

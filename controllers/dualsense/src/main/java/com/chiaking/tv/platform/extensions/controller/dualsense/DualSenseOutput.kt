@@ -97,7 +97,8 @@ internal class DualSenseOutput(
     @Volatile private var sampledAt = -1L
     @Volatile private var batteryPct: Int? = null
     @Volatile private var imuCalibration: DualSenseImuCalibration? = null
-    @Volatile private var stateSent = false
+    @Volatile private var motorsSent = false
+    @Volatile private var lightsSent = false
 
     // Only diagnostics polls an already granted and non-forcibly owned HID interface.
     // Read the current Input report (not the interrupt queue). Never store buttons or motion.
@@ -246,7 +247,8 @@ internal class DualSenseOutput(
             reading = "unknown"
             sampledAt = -1L
             batteryPct = null
-            stateSent = false
+            motorsSent = false
+            lightsSent = false
             usb?.let { port ->
                 enqueue(triggerLane) {
                     if(!valid(stamp)) return@enqueue
@@ -434,7 +436,10 @@ internal class DualSenseOutput(
                             setMotors = it.setMotors, rgb = it.rgb,
                             playerSlot = it.playerSlot, muteLed = it.muteLed
                         )
-                        if(writeTrigger(report)) stateSent = true
+                        if(writeTrigger(report)) {
+                            if(it.setMotors) motorsSent = true
+                            if(it.rgb != null || it.playerSlot != null || it.muteLed != null) lightsSent = true
+                        }
                     }
                 }
             } finally {
@@ -455,9 +460,13 @@ internal class DualSenseOutput(
         val report = dualSenseTriggerReport(off, off, 0)
         if(!writeTrigger(report) && !writeTrigger(report)) triggerWrite = DiagnosticRoute.WRITE_FAILED
         else triggerWrite = DiagnosticRoute.RESET
-        if(stateSent) {
-            stateSent = false
-            writeTrigger(dualSenseReleaseStateReport())
+        val hadMotors = motorsSent
+        val hadLights = lightsSent
+        if(hadMotors || hadLights) {
+            motorsSent = false
+            lightsSent = false
+            if(hadLights) writeTrigger(dualSenseReleaseStateReport(stopMotors = hadMotors))
+            else writeTrigger(dualSensePadStateReport(motorLeft = 0, motorRight = 0, setMotors = true))
         }
     }
 

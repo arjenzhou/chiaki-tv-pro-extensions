@@ -59,5 +59,11 @@ public final class PadDriversTest {
         assert Arrays.equals(reset, second.reset());
         assert !Arrays.equals(reset, first.reset());
         assert Arrays.equals(reset, normal.newEncoder().reset());
+
+        byte[] release = first.releaseState();
+        assert release != null && release.length == 78 && release[0] == 0x31 && release[2] == 0x10;
+        assert release[3] == 0 && release[4] == 0x09 && release[41] == 0;
+        byte[] stopMotors = first.padState(0, 0, 0, 0, 0, RadioSpec.STATE_MOTORS);
+        assert stopMotors != null && stopMotors[3] == 0x03 && stopMotors[41] == 0x04;
     }
 }

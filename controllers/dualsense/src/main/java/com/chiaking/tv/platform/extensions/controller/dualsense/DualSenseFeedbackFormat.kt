@@ -62,12 +62,14 @@ internal fun dualSensePadStateReport(
     }
 }
 
-/** USB HID output report 0x02 releasing LED control, silencing compatible motors, and turning off mute LED. */
-internal fun dualSenseReleaseStateReport(): ByteArray = ByteArray(48).also {
+/** USB HID output report 0x02 releasing LED control and turning off mute LED; only silence compatible motors when requested. */
+internal fun dualSenseReleaseStateReport(stopMotors: Boolean = false): ByteArray = ByteArray(48).also {
     it[0] = 0x02
-    it[1] = 0x03
+    if(stopMotors) {
+        it[1] = 0x03
+        it[39] = 0x04
+    }
     it[2] = 0x09
-    it[39] = 0x04
 }
 
 /** USB HID output report 0x02 audio routing, volume, and power-save control helper. */
