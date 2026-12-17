@@ -32,26 +32,15 @@ mkdir -p "$resources" "$tmp/shared/META-INF/services"
 cp "$extensions"/{tools/preinstalled.sha256,catalog.v2} "$resources/"
 (cd "$extensions" && cp --parents */*/*/profile.ctp "$resources/")
 cat "$extensions"/{controllers,hosts,peripherals}/*/src/main/provider | sort > "$tmp/shared/META-INF/services/com.chiaking.tv.platform.packs.DeviceProvider"
-cat > "$tmp/Resources.kt" <<'KOTLIN'
-package com.chiaking.tv
-object R {
-    object string {
-        const val pack_controller_help = 1
-        const val pack_remote_help = 2
-        const val pack_network_help = 3
-        const val pack_pointer_help = 4
-    }
-}
-KOTLIN
 bridge=app/src/main/java/com/metallic/chiaki/lib/Chiaki.kt
 { printf 'package com.metallic.chiaki.lib\nimport kotlin.math.abs\n'; sed -n '/^private fun maxAbs/,/^class QuitReason/{ /^class QuitReason/d; p; }' "$bridge"; } > "$tmp/ControllerState.kt"
 { printf 'package com.chiaking.tv.session\nimport android.view.MotionEvent\n'; sed -n '/^internal fun physicalTouchpadClick/,/^internal enum class PadCapture/p' "$src/PadPointer.kt"; } > "$tmp/PadPointer.kt"
 { printf 'package com.chiaking.tv.session\n'; sed -n '/^internal data class PadRumble/,$p' "$src/ControllerFeedback.kt"; } > "$tmp/FeedbackPrimitives.kt"
 "$jdk/bin/javap" -classpath "$sdk" -constants android.view.KeyEvent android.view.MotionEvent android.view.InputDevice > "$tmp/android.txt"
-python3 - "$tmp" "$src" <<'PY'
+python3 - "$tmp" "$src" "$extensions" <<'PY'
 from pathlib import Path
 import re, sys
-d, src = map(Path, sys.argv[1:])
+d, src, extensions = map(Path, sys.argv[1:])
 text = 'package android.view\n'
 fields = {
     'KeyEvent': '''val downTime:Long = 0, val eventTime:Long = 0, val action:Int = ACTION_DOWN, val keyCode:Int = 0, val repeatCount:Int = 0, val metaState:Int = 0, val deviceId:Int = 1, val scanCode:Int = 0, val flags:Int = 0, val source:Int = InputDevice.SOURCE_GAMEPAD, val pad:InputDevice? = null''',
@@ -89,7 +78,8 @@ for name, constructor in fields.items():
         text += f'const val {field} = {value}\n'
     text += '}\n}\n'
 (d/'AndroidView.kt').write_text(text)
-names=sorted(set(re.findall(r'R\.string\.(\w+)',(src/'PadBindings.kt').read_text())))
+sources = [src / 'PadBindings.kt', *extensions.glob('*/*/src/main/java/**/*.kt')]
+names = sorted({key for path in sources for key in re.findall(r'R\.string\.(\w+)', path.read_text())})
 (d/'Resources.kt').write_text('package com.chiaking.tv\nobject R { object string {\n'+''.join(f'const val {s} = {i}\n' for i,s in enumerate(names))+'}}\n')
 PY
 sed -n '/^internal fun isAbsolutePadSource/,/^internal fun physicalTouchpadClick/{ /^internal fun physicalTouchpadClick/d; p; }' "$src/PadPointer.kt" >> "$tmp/PadPointer.kt"
@@ -559,7 +549,7 @@ KOTLIN
   app/src/main/java/com/metallic/chiaki/lib/HolepunchHandshake.kt \
   app/src/test/java/com/metallic/chiaki/lib/HolepunchHandshakeTest.kt \
   "$suite/platform/input/InputSeparationTest.kt" \
-  "$suite/session"/{ControllerInputTest,PrimaryPadTest}.kt "$test/session"/{PadSlotsTest,GamepadMotionTest,InputOwnershipTest,ControllerMappingTest,FeedbackForegroundTest}.kt \
+  "$suite/session"/{ControllerInputTest,PrimaryPadTest}.kt "$test/session"/{PcmFixture,PadSlotsTest,GamepadMotionTest,InputOwnershipTest,ControllerMappingTest,FeedbackForegroundTest}.kt \
   "$test/ui/screens/stream"/{FrameCadenceTest,HudHatStateTest}.kt
 "$jdk/bin/java" -cp "$tmp/test.jar:$cp" org.junit.runner.JUnitCore \
   com.chiaking.tv.platform.input.InputSeparationTest \
